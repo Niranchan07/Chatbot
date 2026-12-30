@@ -1,0 +1,121 @@
+"""Offline chatbot with a chat window, all in one file. Python 3.14."""
+
+import math
+import random
+import re
+from collections import Counter
+from datetime import datetime
+import tkinter as tk
+from tkinter.scrolledtext import ScrolledText
+
+# Each topic: (example sentences, possible replies). Add your own here.
+TOPICS = [
+    (["hello", "hi", "hey there", "good morning"],
+     ["Hello!", "Hi there! How can I help?"]),
+    (["how are you", "how is it going", "how do you do"],
+     ["I'm doing well, thanks. And you?"]),
+    (["i am fine", "i am good", "doing great"],
+     ["Glad to hear it!"]),
+    (["what is your name", "who are you"],
+     ["I'm PyBot, a small chatbot."]),
+    (["what can you do", "help me"],
+     ["I can chat, tell jokes, and tell you the time and date."]),
+    (["tell me a joke", "say something funny", "make me laugh"],
+     ["Why do programmers prefer dark mode? Because light attracts bugs."]),
+    (["what is python", "tell me about python"],
+     ["Python is a popular, easy-to-read programming language."]),
+    (["what time is it", "tell me the time"], ["TIME"]),
+    (["what is the date today", "which day is it"], ["DATE"]),
+    (["thank you", "thanks a lot"],
+     ["You're welcome!"]),
+]
+
+
+def features(text: str) -> Counter:
+    """Break text into words and 3-letter pieces, so typos still match."""
+    words = re.findall(r"\w+", text.lower())
+    pieces = [f" {w} "[i:i + 3] for w in words for i in range(len(w))]
+    return Counter(words + pieces)
+
+
+def similarity(a: Counter, b: Counter) -> float:
+    """Cosine similarity: 0 means nothing in common, 1 means identical."""
+    dot = sum(a[key] * b[key] for key in a)
+    size = math.sqrt(sum(v * v for v in a.values()) * sum(v * v for v in b.values()))
+    return dot / size if size else 0.0
+
+
+# "Training": turn every example sentence into features once
+TRAINED = [(features(example), replies)
+           for examples, replies in TOPICS for example in examples]
+
+
+def get_reply(message: str) -> str:
+    asked = features(message)
+    score, replies = max(
+        ((similarity(asked, known), replies) for known, replies in TRAINED),
+        key=lambda item: item[0],
+    )
+    if score < 0.5:
+        return "Sorry, I don't understand that yet."
+
+    reply = random.choice(replies)
+    if reply == "TIME":
+        return f"It's {datetime.now():%I:%M %p}."
+    if reply == "DATE":
+        return f"Today is {datetime.now():%A, %d %B %Y}."
+    return reply
+
+
+def main() -> None:
+    root = tk.Tk()
+    root.title("PyBot")
+    root.geometry("420x520")
+    root.minsize(300, 300)
+
+    header = tk.Label(root, text="PyBot", bg="#2f5bea", fg="white",
+                      font=("Segoe UI", 15, "bold"), pady=10)
+    header.pack(fill="x")
+
+    # Pack the input row before the chat area so it never gets pushed off screen
+    bottom = tk.Frame(root, padx=10, pady=10)
+    bottom.pack(side="bottom", fill="x")
+
+    chat = ScrolledText(root, wrap="word", state="disabled",
+                        font=("Segoe UI", 11), padx=10, pady=10)
+    chat.pack(fill="both", expand=True)
+    chat.tag_config("you", justify="right", foreground="#2f5bea", spacing3=8)
+    chat.tag_config("bot", justify="left", foreground="#111111", spacing3=8)
+
+    entry = tk.Entry(bottom, font=("Segoe UI", 12))
+    entry.pack(side="left", fill="x", expand=True, ipady=4)
+
+    def add(text: str, who: str) -> None:
+        chat.config(state="normal")
+        chat.insert("end", text + "\n", who)
+        chat.config(state="disabled")
+        chat.see("end")
+
+    def send(event: tk.Event | None = None) -> None:
+        message = entry.get().strip()
+        if not message:
+            return
+        entry.delete(0, "end")
+        add(f"You: {message}", "you")
+        if message.lower() in {"bye", "exit", "quit"}:
+            add("PyBot: Goodbye!", "bot")
+            root.after(1000, root.destroy)
+            return
+        add(f"PyBot: {get_reply(message)}", "bot")
+
+    tk.Button(bottom, text="Send", command=send, bg="#2f5bea", fg="white",
+              padx=14).pack(side="right", padx=(8, 0))
+    entry.bind("<Return>", send)
+
+    add("PyBot: Hello! Ask me something.", "bot")
+    entry.focus()
+    root.mainloop()
+
+
+if __name__ == "__main__":
+    main()
